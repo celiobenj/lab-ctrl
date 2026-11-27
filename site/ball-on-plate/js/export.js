@@ -38,8 +38,10 @@ export function exportCsv(samples, estimator, isVisibleOnly = false) {
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url  = URL.createObjectURL(blob);
 
-  const now     = new Date();
-  const dateStr = now.toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const dateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+    + `T${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
   const prefix  = isVisibleOnly ? 'ball-on-plate-visivel' : 'ball-on-plate';
 
   const link = document.createElement('a');
