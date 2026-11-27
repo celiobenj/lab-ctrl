@@ -301,7 +301,7 @@ export class ConfigPanel {
     if (!this._els.calibStatus) return;
     this._els.calibStatus.textContent = this._calib.custom
       ? 'Calibração personalizada salva na memória NVS da ESP32.'
-      : 'Usando calibração padrão de fábrica.';
+      : 'Usando calibração padrão.';
   }
 
   _bind() {
