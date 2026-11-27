@@ -41,7 +41,7 @@
 
     .portal-container {
       width: 100%;
-      max-width: 680px;
+      max-width: 980px;
       text-align: center;
     }
 
@@ -109,6 +109,11 @@
     .card--ident .card-badge {
       background: #FFF3E0;
       color: #E65100;
+    }
+
+    .card--plate .card-badge {
+      background: #E3F2FD;
+      color: #1565C0;
     }
 
     .card-title {
@@ -188,6 +193,19 @@
         <h2 class="card-title">Identificação do Motor</h2>
         <p class="card-desc">
           Ensaio dinâmico com excitação pseudoaleatória (Xoshiro128++) e exportação de dados para modelagem.
+        </p>
+        <span class="card-btn">
+          Acessar
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M6 3L11 8L6 13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </a>
+
+      <!-- Card Ball on Plate -->
+      <a href="./ball-on-plate/" class="card card--plate">
+        <span class="card-badge">Espaço de Estados</span>
+        <h2 class="card-title">Ball on Plate</h2>
+        <p class="card-desc">
+          Controle 2D por realimentação de estados com Filtro de Kalman ou Observador de Luenberger e visão em tempo real.
         </p>
         <span class="card-btn">
           Acessar
