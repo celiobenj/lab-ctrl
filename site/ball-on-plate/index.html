@@ -330,7 +330,7 @@
         </select>
         <label class="toolbar-check" title="Exibir cursor com tooltips e retículo nos gráficos">
           <input type="checkbox" id="check-cursor-visible" checked>
-          <span>Cursor</span>
+          <span>Cursor Visível</span>
         </label>
       </div>
 
@@ -339,20 +339,18 @@
       <!-- Seletor de gráficos visíveis (máximo 2 simultâneos) -->
       <div class="toolbar-group" title="Selecione até 2 gráficos para exibir (todos continuam sendo gravados no CSV)">
         <span class="toolbar-label">Gráficos</span>
-        <div class="chart-selector">
-          <label class="chart-pill active" id="pill-chart-pos">
-            <input type="checkbox" id="check-chart-pos" checked>
-            <span>Posição</span>
-          </label>
-          <label class="chart-pill" id="pill-chart-vel">
-            <input type="checkbox" id="check-chart-vel">
-            <span>Velocidade</span>
-          </label>
-          <label class="chart-pill active" id="pill-chart-ang">
-            <input type="checkbox" id="check-chart-ang" checked>
-            <span>Ângulos</span>
-          </label>
-        </div>
+        <label class="toolbar-check">
+          <input type="checkbox" id="check-chart-pos" checked>
+          <span>Posição</span>
+        </label>
+        <label class="toolbar-check">
+          <input type="checkbox" id="check-chart-vel">
+          <span>Velocidade</span>
+        </label>
+        <label class="toolbar-check">
+          <input type="checkbox" id="check-chart-ang" checked>
+          <span>Ângulos</span>
+        </label>
       </div>
 
       <div class="toolbar-sep"></div>

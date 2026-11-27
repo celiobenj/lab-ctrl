@@ -100,9 +100,6 @@ const els = {
   checkChartPos:      document.getElementById('check-chart-pos'),
   checkChartVel:      document.getElementById('check-chart-vel'),
   checkChartAng:      document.getElementById('check-chart-ang'),
-  pillChartPos:       document.getElementById('pill-chart-pos'),
-  pillChartVel:       document.getElementById('pill-chart-vel'),
-  pillChartAng:       document.getElementById('pill-chart-ang'),
 
   timeWindow:         document.getElementById('time-window'),
   checkCursorVisible: document.getElementById('check-cursor-visible'),
@@ -157,12 +154,6 @@ const CHART_CHECKS = {
   pos: els.checkChartPos,
   vel: els.checkChartVel,
   ang: els.checkChartAng,
-};
-
-const CHART_PILLS = {
-  pos: els.pillChartPos,
-  vel: els.pillChartVel,
-  ang: els.pillChartAng,
 };
 
 const serial = new SerialManager();
@@ -367,7 +358,6 @@ function _syncChartVisibilityLayout() {
   for (const key of CHART_ORDER) {
     const active = orderedVisible.includes(key);
     if (CHART_CHECKS[key]) CHART_CHECKS[key].checked = active;
-    CHART_PILLS[key]?.classList.toggle('active', active);
 
     const container = CHART_CONTAINERS[key];
     if (container) {

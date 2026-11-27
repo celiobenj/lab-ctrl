@@ -14,10 +14,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   flex-shrink: 0;
   min-height: 46px;
-  padding: 6px 14px;
+  padding: 6px 18px;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
   flex-wrap: wrap;
@@ -26,7 +26,7 @@
 .toolbar-group {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 
 .toolbar-sep {
@@ -38,9 +38,9 @@
 
 .toolbar-select {
   font-family: var(--font-body);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
-  padding: 4px 7px;
+  padding: 5px 8px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-bg);
@@ -52,7 +52,7 @@
 .toolbar-select:focus { border-color: var(--color-primary); }
 
 .toolbar-label {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--color-text-muted);
   font-weight: 500;
   white-space: nowrap;
@@ -61,8 +61,8 @@
 .toolbar-radio {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12.5px;
+  gap: 5px;
+  font-size: 13px;
   color: var(--color-text);
   cursor: pointer;
   font-weight: 500;
@@ -75,63 +75,19 @@
 .toolbar-check {
   display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
+  gap: 6px;
+  font-size: 13px;
   color: var(--color-text);
   cursor: pointer;
   font-weight: 500;
   user-select: none;
-  margin-left: 2px;
+  margin-left: 6px;
 }
 .toolbar-check input[type="checkbox"] {
   accent-color: var(--color-primary);
   cursor: pointer;
   width: 14px;
   height: 14px;
-}
-
-/* Seletor de gráficos (Posição, Velocidade, Ângulos — máx. 2) */
-.chart-selector {
-  display: inline-flex;
-  align-items: center;
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  padding: 2px;
-  gap: 2px;
-}
-
-.chart-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-text-muted);
-  border-radius: 3px;
-  cursor: pointer;
-  user-select: none;
-  transition: background var(--transition), color var(--transition);
-}
-
-.chart-pill:hover {
-  color: var(--color-text);
-  background: var(--color-surface);
-}
-
-.chart-pill.active {
-  background: #E3F2FD;
-  color: var(--color-primary);
-  font-weight: 700;
-}
-
-.chart-pill input[type="checkbox"] {
-  width: 13px;
-  height: 13px;
-  accent-color: var(--color-primary);
-  cursor: pointer;
-  margin: 0;
 }
 
 .chart-container {
