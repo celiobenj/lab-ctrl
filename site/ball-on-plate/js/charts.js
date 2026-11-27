@@ -104,10 +104,11 @@ function baseChartOptions(yLabel, yBounds, decimals = 2, unitSuffix = '') {
   };
 }
 
-function discreteDataset(label, color, radius = 1.6) {
+function discreteDataset(label, color, radius = 1.6, hidden = false) {
   return {
     label,
     data:             [],
+    hidden,
     borderColor:      color,
     backgroundColor:  color,
     borderWidth:      0,
@@ -155,10 +156,10 @@ export class ChartManager {
       data: {
         datasets: [
           refLineDataset('Referência'),
-          discreteDataset('x₁_X (bruta)', 'rgba(21, 101, 192, 0.36)', 1.5),
-          discreteDataset('x̂₁_X (est.)',  '#1565C0', 1.8),
-          discreteDataset('x₁_Y (bruta)', 'rgba(230, 81, 0, 0.36)',   1.5),
-          discreteDataset('x̂₁_Y (est.)',  '#E65100', 1.8),
+          discreteDataset('x₁_X (bruta)', 'rgba(21, 101, 192, 0.45)', 1.5, true),
+          discreteDataset('x̂₁_X (est.)',  '#1565C0', 1.8, false),
+          discreteDataset('x₁_Y (bruta)', 'rgba(230, 81, 0, 0.45)',   1.5, true),
+          discreteDataset('x̂₁_Y (est.)',  '#E65100', 1.8, false),
         ],
       },
       options: baseChartOptions('[-15.8 a +15.8 cm]', { min: -16.0, max: 16.0 }, 2, ' cm'),
