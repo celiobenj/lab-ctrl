@@ -168,6 +168,7 @@ const config = new ConfigPanel(els, {
   onValidChange: (isValid) => _updateApplyBtn(isValid),
 
   onX1ModeChange: (useX1Hat) => {
+    charts.setPositionMode(useX1Hat);
     if (!serial.connected) return;
     serial.sendJson({ cmd: 'set_x1_mode', use_x1_hat: useX1Hat }).catch(() => {});
   },
@@ -233,6 +234,7 @@ function init() {
   charts.init(els.canvasPos, els.canvasVel, els.canvasAng);
   charts.setWindow(parseFloat(els.timeWindow.value));
   config.init();
+  charts.setPositionMode(config.useX1Hat);
   _syncChartVisibilityLayout();
 
   _bindEvents();

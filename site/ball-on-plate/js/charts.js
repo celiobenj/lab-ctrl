@@ -156,9 +156,9 @@ export class ChartManager {
       data: {
         datasets: [
           refLineDataset('Referência'),
-          discreteDataset('x₁_X (bruta)', 'rgba(21, 101, 192, 0.45)', 1.5, true),
+          discreteDataset('x₁_X (bruta)', '#42A5F5', 1.6, true),
           discreteDataset('x̂₁_X (est.)',  '#1565C0', 1.8, false),
-          discreteDataset('x₁_Y (bruta)', 'rgba(230, 81, 0, 0.45)',   1.5, true),
+          discreteDataset('x₁_Y (bruta)', '#FF9800', 1.6, true),
           discreteDataset('x̂₁_Y (est.)',  '#E65100', 1.8, false),
         ],
       },
@@ -211,6 +211,25 @@ export class ChartManager {
     this._clearSync();
     this._render();
     this.resize();
+  }
+
+  /**
+   * Alterna automaticamente as curvas visíveis no gráfico de Posição conforme o modo do controlador:
+   * - useX1Hat = true  -> mostra x̂₁ (estimada) e oculta x₁ (bruta)
+   * - useX1Hat = false -> mostra x₁ (bruta) e oculta x̂₁ (estimada)
+   * (O usuário continua podendo clicar na legenda para sobrepor ambas quando quiser.)
+   */
+  setPositionMode(useX1Hat) {
+    const c = this._charts.pos;
+    if (!c) return;
+    const showEst = Boolean(useX1Hat);
+    c.setDatasetVisibility(1, !showEst);
+    c.setDatasetVisibility(2, showEst);
+    c.setDatasetVisibility(3, !showEst);
+    c.setDatasetVisibility(4, showEst);
+    if (this._visibleKeys.has('pos')) {
+      c.update('none');
+    }
   }
 
   /**
