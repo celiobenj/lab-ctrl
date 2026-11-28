@@ -331,7 +331,7 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  max-width: 320px;
+  max-width: 400px;
   margin: 0 auto 8px;
   font-size: 11.5px;
   color: var(--color-text-muted);
@@ -364,7 +364,7 @@
 
 .plate-canvas-wrap {
   width: 100%;
-  max-width: 320px;
+  max-width: 400px;
   margin: 0 auto;
   aspect-ratio: 315 / 240;
   background: var(--color-surface);
