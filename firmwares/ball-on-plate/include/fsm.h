@@ -24,9 +24,9 @@ enum FsmEventType {
     EVT_STOP,        ///< Parar controle, nivelar mesa e voltar para IDLE
     EVT_RESET_TIME,  ///< Reiniciar base temporal (t = 0)
     EVT_SET_X1_MODE, ///< Alternar entre x1 (medida) e x1_hat (estimada) no controlador
-    EVT_SET_TRIM,    ///< Atualizar nivelamento angular dos servos e salvar na NVS
-    EVT_SET_CALIB,   ///< Atualizar calibracao linear da tela touch e salvar na NVS
-    EVT_RESET_CALIB  ///< Restaurar trim e calibracao de fabrica na NVS
+    EVT_SET_TRIM,    ///< Atualizar nivelamento angular dos servos
+    EVT_SET_CALIB,   ///< Atualizar calibracao linear da tela touch
+    EVT_RESET_CALIB  ///< Restaurar trim e calibracao padrao
 };
 
 struct TouchCalibration {
@@ -40,7 +40,7 @@ struct TouchCalibration {
 struct ControlParams {
     EstimatorType estimator = ESTIMATOR_KALMAN;
 
-    // Define se a realimentacao de posicao usa x1_hat (true) ou x1 bruto da tela (false)
+    // Define se a realimentacao de posicao usa x1_hat (true) ou x1 da tela (false)
     bool useEstimatedPos = true;
 
     // Ganhos da Realimentacao de Estados: u = -K * x_ctrl
@@ -67,14 +67,17 @@ struct ControlParams {
 struct FsmEventMessage {
     FsmEventType  type;
     ControlParams params;
+    uint32_t      epoch     = 0;     ///< Epoca da sessao para descarte deterministico de amostras antigas
+    bool          notifyAck = false; ///< Sinaliza semaforo para o Nucleo 0 apos aplicar o evento
 };
 
 struct PlotSample {
+    uint32_t      epoch;        ///< Epoca em que a amostra foi gerada no Nucleo 1
     unsigned long t_ms;
     float         rawAdcX;      ///< Leitura ADC bruta X (0-4095) para assistente de calibracao
     float         rawAdcY;      ///< Leitura ADC bruta Y (0-4095) para assistente de calibracao
-    float         posXCm;       ///< x1 (X): Posicao X medida na tela em cm
-    float         posYCm;       ///< x1 (Y): Posicao Y medida na tela em cm
+    float         posXCm;       ///< x1 (X): Posicao X entregue pela biblioteca da tela em cm
+    float         posYCm;       ///< x1 (Y): Posicao Y entregue pela biblioteca da tela em cm
     float         posHatXCm;    ///< x1_hat (X): Posicao X estimada pelo filtro/observador em cm
     float         posHatYCm;    ///< x1_hat (Y): Posicao Y estimada pelo filtro/observador em cm
     float         velHatXCms;   ///< x2_hat (X): Velocidade X estimada pelo filtro/observador em cm/s

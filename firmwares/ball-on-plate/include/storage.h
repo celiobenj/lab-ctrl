@@ -8,12 +8,13 @@
 #include "fsm.h"
 
 struct PersistedCalibration {
-    float            trimDegX = 0.0f;
-    float            trimDegY = 0.0f;
+    float            trimDegX  = 0.0f;
+    float            trimDegY  = 0.0f;
+    bool             trimSaved = false;
     TouchCalibration calib;
 };
 
 void storage_load(PersistedCalibration& out);
-void storage_save_trim(float trimDegX, float trimDegY);
-void storage_save_calib(const TouchCalibration& calib);
-void storage_reset_defaults(PersistedCalibration& out);
+bool storage_save_trim(float trimDegX, float trimDegY);
+bool storage_save_calib(const TouchCalibration& calib);
+bool storage_reset_defaults(PersistedCalibration& out);

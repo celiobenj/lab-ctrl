@@ -8,25 +8,30 @@
 #include "kalmanFilter.h"
 #include "observer.h"
 #include "stateSpaceMatrices.h"
+#include <freertos/semphr.h>
 
-static ServoControl* _servos  = nullptr;
-static TouchScreen*  _touch   = nullptr;
-static QueueHandle_t _qEvents = nullptr;
-static QueueHandle_t _qPlot   = nullptr;
+static ServoControl*     _servos      = nullptr;
+static TouchScreen*      _touch       = nullptr;
+static QueueHandle_t     _qEvents     = nullptr;
+static QueueHandle_t     _qPlot       = nullptr;
+static SemaphoreHandle_t _semAck      = nullptr;
 
-static FsmState      _state   = STATE_IDLE;
-static ControlParams _params;
+static volatile uint32_t _activeEpoch = 1;
+static uint32_t          _core1Epoch  = 1;
 
-static KalmanFilter  _kalmanX;
-static KalmanFilter  _kalmanY;
-static Observer      _observerX;
-static Observer      _observerY;
+static FsmState          _state       = STATE_IDLE;
+static ControlParams     _params;
 
-static float         _uX           = 0.0f;
-static float         _uY           = 0.0f;
-static float         _lastCleanXCm = 0.0f;
-static float         _lastCleanYCm = 0.0f;
-static unsigned long _tInicio      = 0;
+static KalmanFilter      _kalmanX;
+static KalmanFilter      _kalmanY;
+static Observer          _observerX;
+static Observer          _observerY;
+
+static float             _uX           = 0.0f;
+static float             _uY           = 0.0f;
+static float             _lastCleanXCm = 0.0f;
+static float             _lastCleanYCm = 0.0f;
+static unsigned long     _tInicio      = 0;
 
 static inline void _saturate(float* input, float lowerLimit, float upperLimit) {
     if (*input < lowerLimit) *input = lowerLimit;
@@ -58,12 +63,100 @@ static void _reconfigure_estimators(float initX_m, float initY_m) {
     _observerY.configure(sys.A, sys.B, sys.C, L, initY_m);
 }
 
+uint32_t controller_bump_epoch() {
+    return __atomic_add_fetch(&_activeEpoch, 1, __ATOMIC_SEQ_CST);
+}
+
+uint32_t controller_get_epoch() {
+    return __atomic_load_n(&_activeEpoch, __ATOMIC_SEQ_CST);
+}
+
+void controller_prepare_ack() {
+    if (_semAck != nullptr) {
+        xSemaphoreTake(_semAck, 0);
+    }
+}
+
+void controller_wait_ack(TickType_t timeoutTicks) {
+    if (_semAck != nullptr) {
+        xSemaphoreTake(_semAck, timeoutTicks);
+    }
+}
+
+// Drena imediatamente eventos pendentes da fila e sinaliza o Nucleo 0 quando solicitado.
+static void _drain_events() {
+    FsmEventMessage msg;
+    while (xQueueReceive(_qEvents, &msg, 0) == pdPASS) {
+        if (msg.epoch != 0) {
+            _core1Epoch = msg.epoch;
+        }
+
+        if (msg.type == EVT_APPLY) {
+            _params = msg.params;
+            _uX     = 0.0f;
+            _uY     = 0.0f;
+            _apply_servo_trim();
+            _apply_touch_calib();
+            _reconfigure_estimators(_lastCleanXCm * 0.01f, _lastCleanYCm * 0.01f);
+            if (_qPlot != nullptr) {
+                xQueueReset(_qPlot);
+            }
+            _tInicio = millis();
+            _state   = STATE_RUNNING;
+        } else if (msg.type == EVT_STOP) {
+            _uX = 0.0f;
+            _uY = 0.0f;
+            if (_servos != nullptr) {
+                _servos->startPosition(300);
+            }
+            if (_qPlot != nullptr) {
+                xQueueReset(_qPlot);
+            }
+            _state = STATE_IDLE;
+        } else if (msg.type == EVT_RESET_TIME) {
+            if (_qPlot != nullptr) {
+                xQueueReset(_qPlot);
+            }
+            _tInicio = millis();
+        } else if (msg.type == EVT_SET_X1_MODE) {
+            _params.useEstimatedPos = msg.params.useEstimatedPos;
+        } else if (msg.type == EVT_SET_TRIM) {
+            _params.trimDegX = msg.params.trimDegX;
+            _params.trimDegY = msg.params.trimDegY;
+            _apply_servo_trim();
+            if (_state == STATE_IDLE && _servos != nullptr) {
+                _servos->startPosition(80);
+            }
+        } else if (msg.type == EVT_SET_CALIB) {
+            _params.calib = msg.params.calib;
+            _apply_touch_calib();
+        } else if (msg.type == EVT_RESET_CALIB) {
+            _params.trimDegX = 0.0f;
+            _params.trimDegY = 0.0f;
+            _params.calib    = TouchCalibration{};
+            _apply_servo_trim();
+            _apply_touch_calib();
+            if (_state == STATE_IDLE && _servos != nullptr) {
+                _servos->startPosition(200);
+            }
+        }
+
+        if (msg.notifyAck && _semAck != nullptr) {
+            xSemaphoreGive(_semAck);
+        }
+    }
+}
+
 void controller_init(ServoControl* servos, TouchScreen* touch, QueueHandle_t qEvents, QueueHandle_t qPlot) {
     _servos  = servos;
     _touch   = touch;
     _qEvents = qEvents;
     _qPlot   = qPlot;
     _state   = STATE_IDLE;
+
+    if (_semAck == nullptr) {
+        _semAck = xSemaphoreCreateBinary();
+    }
 
     // Carrega nivelamento e calibracao salvos na memoria NVS da ESP32
     PersistedCalibration persisted;
@@ -103,61 +196,13 @@ void controller_task(void* pvParameters) {
     uint8_t idleDecimator = 0;
 
     for (;;) {
-        FsmEventMessage msg;
-        while (xQueueReceive(_qEvents, &msg, 0) == pdPASS) {
-            if (msg.type == EVT_APPLY) {
-                _params = msg.params;
-                _uX     = 0.0f;
-                _uY     = 0.0f;
-                _apply_servo_trim();
-                _apply_touch_calib();
-                _reconfigure_estimators(_lastCleanXCm * 0.01f, _lastCleanYCm * 0.01f);
-                if (_qPlot != nullptr) {
-                    xQueueReset(_qPlot);
-                }
-                _tInicio = millis();
-                _state   = STATE_RUNNING;
-            } else if (msg.type == EVT_STOP) {
-                _uX = 0.0f;
-                _uY = 0.0f;
-                if (_servos != nullptr) {
-                    _servos->startPosition(300);
-                }
-                if (_qPlot != nullptr) {
-                    xQueueReset(_qPlot);
-                }
-                _state = STATE_IDLE;
-            } else if (msg.type == EVT_RESET_TIME) {
-                if (_qPlot != nullptr) {
-                    xQueueReset(_qPlot);
-                }
-                _tInicio = millis();
-            } else if (msg.type == EVT_SET_X1_MODE) {
-                _params.useEstimatedPos = msg.params.useEstimatedPos;
-            } else if (msg.type == EVT_SET_TRIM) {
-                _params.trimDegX = msg.params.trimDegX;
-                _params.trimDegY = msg.params.trimDegY;
-                _apply_servo_trim();
-                if (_state == STATE_IDLE && _servos != nullptr) {
-                    _servos->startPosition(80);
-                }
-            } else if (msg.type == EVT_SET_CALIB) {
-                _params.calib = msg.params.calib;
-                _apply_touch_calib();
-            } else if (msg.type == EVT_RESET_CALIB) {
-                _params.trimDegX = 0.0f;
-                _params.trimDegY = 0.0f;
-                _params.calib    = TouchCalibration{};
-                _apply_servo_trim();
-                _apply_touch_calib();
-                if (_state == STATE_IDLE && _servos != nullptr) {
-                    _servos->startPosition(200);
-                }
-            }
-        }
+        _drain_events();
 
-        // A propria biblioteca TouchScreen ja entrega xCm/yCm limpos (mediana + consistencia ADC + despiker)
+        // Leitura da tela (~34 ms). Ao retornar, drena imediatamente eventos que tenham
+        // chegado durante os 34 ms para impedir que uma amostra do ensaio antigo seja
+        // gerada com o _tInicio antigo apos um clique em Enviar/Parar!
         screenCoordinates coords = _touch->getCoordinates();
+        _drain_events();
 
         if (_touch->screenUpdated()) {
             bool  ballPresent = coords.ballPresent;
@@ -189,8 +234,9 @@ void controller_task(void* pvParameters) {
                 idleDecimator++;
                 if (idleDecimator >= 3) {
                     idleDecimator = 0;
-                    if (_qPlot != nullptr) {
+                    if (_qPlot != nullptr && _core1Epoch == controller_get_epoch()) {
                         PlotSample sample = {};
+                        sample.epoch        = _core1Epoch;
                         sample.rawAdcX      = coords.x;
                         sample.rawAdcY      = coords.y;
                         sample.posXCm       = posXCm;
@@ -225,7 +271,6 @@ void controller_task(void* pvParameters) {
                     velHatXCms = statesX(1, 0) * 100.0f;
                     velHatYCms = statesY(1, 0) * 100.0f;
 
-                    // Seleciona se o controlador usa x1_hat (estimada) ou x1 (entregue pela biblioteca da tela)
                     float fbPosX_m = _params.useEstimatedPos ? statesX(0, 0) : posX_m;
                     float fbPosY_m = _params.useEstimatedPos ? statesY(0, 0) : posY_m;
 
@@ -253,8 +298,10 @@ void controller_task(void* pvParameters) {
                 float angleY = -uDegreeY + _servos->offset2;
                 _servos->moveServos(angleX, angleY, SERVO_MOVE_TIME_MS);
 
-                if (_qPlot != nullptr) {
+                // So enfileira se nenhum novo EVT_APPLY/EVT_STOP tiver invalidado a epoca atual
+                if (_qPlot != nullptr && _core1Epoch == controller_get_epoch()) {
                     PlotSample sample;
+                    sample.epoch        = _core1Epoch;
                     sample.t_ms         = millis() - _tInicio;
                     sample.rawAdcX      = coords.x;
                     sample.rawAdcY      = coords.y;

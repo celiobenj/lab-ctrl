@@ -15,6 +15,7 @@ void storage_load(PersistedCalibration& out) {
         return;
     }
 
+    out.trimSaved    = prefs.getBool("trim_saved", false);
     out.trimDegX     = prefs.getFloat("trim_x", 0.0f);
     out.trimDegY     = prefs.getFloat("trim_y", 0.0f);
     out.calib.custom = prefs.getBool("cal_custom", false);
@@ -34,30 +35,43 @@ void storage_load(PersistedCalibration& out) {
     prefs.end();
 }
 
-void storage_save_trim(float trimDegX, float trimDegY) {
+bool storage_save_trim(float trimDegX, float trimDegY) {
     Preferences prefs;
-    if (!prefs.begin(NVS_NAMESPACE, false)) return;
-    prefs.putFloat("trim_x", trimDegX);
-    prefs.putFloat("trim_y", trimDegY);
+    if (!prefs.begin(NVS_NAMESPACE, false)) return false;
+
+    size_t w0 = prefs.putBool("trim_saved", true);
+    size_t w1 = prefs.putFloat("trim_x", trimDegX);
+    size_t w2 = prefs.putFloat("trim_y", trimDegY);
     prefs.end();
+
+    return (w0 > 0 && w1 == sizeof(float) && w2 == sizeof(float));
 }
 
-void storage_save_calib(const TouchCalibration& calib) {
+bool storage_save_calib(const TouchCalibration& calib) {
     Preferences prefs;
-    if (!prefs.begin(NVS_NAMESPACE, false)) return;
-    prefs.putBool("cal_custom", calib.custom);
-    prefs.putFloat("scale_x", calib.scaleX);
-    prefs.putFloat("bias_x",  calib.biasX);
-    prefs.putFloat("scale_y", calib.scaleY);
-    prefs.putFloat("bias_y",  calib.biasY);
+    if (!prefs.begin(NVS_NAMESPACE, false)) return false;
+
+    size_t w0 = prefs.putBool("cal_custom", calib.custom);
+    size_t w1 = prefs.putFloat("scale_x", calib.scaleX);
+    size_t w2 = prefs.putFloat("bias_x",  calib.biasX);
+    size_t w3 = prefs.putFloat("scale_y", calib.scaleY);
+    size_t w4 = prefs.putFloat("bias_y",  calib.biasY);
     prefs.end();
+
+    return (w0 > 0 &&
+            w1 == sizeof(float) &&
+            w2 == sizeof(float) &&
+            w3 == sizeof(float) &&
+            w4 == sizeof(float));
 }
 
-void storage_reset_defaults(PersistedCalibration& out) {
+bool storage_reset_defaults(PersistedCalibration& out) {
     Preferences prefs;
+    bool ok = false;
     if (prefs.begin(NVS_NAMESPACE, false)) {
-        prefs.clear();
+        ok = prefs.clear();
         prefs.end();
     }
     out = PersistedCalibration{};
+    return ok;
 }

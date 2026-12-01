@@ -4,6 +4,7 @@
 // ============================================================
 
 #include "serial_comm.h"
+#include "controller.h"
 #include "storage.h"
 #include <ArduinoJson.h>
 
@@ -14,15 +15,17 @@ static QueueHandle_t _qPlot   = nullptr;
 static char   _rxBuffer[RX_BUFFER_SIZE];
 static size_t _rxIndex = 0;
 
-static void _send_nvs_handshake() {
+static void _send_state_response(const char* ackType, bool ok = true) {
     PersistedCalibration persisted;
     storage_load(persisted);
 
     StaticJsonDocument<384> res;
-    res["status"] = "ok";
-    res["nvs"]    = true;
-    res["trim_x"] = persisted.trimDegX;
-    res["trim_y"] = persisted.trimDegY;
+    res["status"]     = ok ? "ok" : "error";
+    res["ack"]        = ackType;
+    res["nvs"]        = true;
+    res["trim_saved"] = persisted.trimSaved;
+    res["trim_x"]     = persisted.trimDegX;
+    res["trim_y"]     = persisted.trimDegY;
     JsonObject cal = res.createNestedObject("calib");
     cal["scale_x"] = persisted.calib.scaleX;
     cal["bias_x"]  = persisted.calib.biasX;
@@ -34,15 +37,33 @@ static void _send_nvs_handshake() {
     Serial.println();
 }
 
+static void _send_sync_event_and_ack(FsmEventMessage& msg, const char* ackType) {
+    uint32_t ep = controller_bump_epoch();
+    if (_qPlot != nullptr) {
+        xQueueReset(_qPlot);
+    }
+    controller_prepare_ack();
+    msg.epoch     = ep;
+    msg.notifyAck = true;
+    xQueueSend(_qEvents, &msg, portMAX_DELAY);
+
+    // Aguarda o Nucleo 1 concluir eventual leitura de 34 ms em andamento, aplicar o evento
+    // e limpar _qPlot, garantindo que {"status":"ok"} seja uma barreira exata no fluxo serial!
+    controller_wait_ack(pdMS_TO_TICKS(60));
+    if (_qPlot != nullptr) {
+        xQueueReset(_qPlot);
+    }
+
+    Serial.print("{\"status\":\"ok\",\"ack\":\"");
+    Serial.print(ackType);
+    Serial.println("\"}");
+}
+
 static void _process_json_line(const char* jsonStr) {
     if (strstr(jsonStr, "\"stop\"") != nullptr || strstr(jsonStr, "\"STOP\"") != nullptr) {
-        if (_qPlot != nullptr) {
-            xQueueReset(_qPlot);
-        }
         FsmEventMessage msg;
         msg.type = EVT_STOP;
-        xQueueSend(_qEvents, &msg, portMAX_DELAY);
-        Serial.println("{\"status\":\"ok\"}");
+        _send_sync_event_and_ack(msg, "stop");
         return;
     }
 
@@ -55,31 +76,22 @@ static void _process_json_line(const char* jsonStr) {
 
     const char* cmd = doc["cmd"] | "";
 
-    // Handshake inicial: devolve os valores salvos na NVS da ESP32
     if (strcmp(cmd, "ping") == 0) {
-        _send_nvs_handshake();
+        _send_state_response("ping", true);
         return;
     }
 
     if (strcmp(cmd, "stop") == 0) {
-        if (_qPlot != nullptr) {
-            xQueueReset(_qPlot);
-        }
         FsmEventMessage msg;
         msg.type = EVT_STOP;
-        xQueueSend(_qEvents, &msg, portMAX_DELAY);
-        Serial.println("{\"status\":\"ok\"}");
+        _send_sync_event_and_ack(msg, "stop");
         return;
     }
 
     if (strcmp(cmd, "reset_time") == 0) {
-        if (_qPlot != nullptr) {
-            xQueueReset(_qPlot);
-        }
         FsmEventMessage msg;
         msg.type = EVT_RESET_TIME;
-        xQueueSend(_qEvents, &msg, portMAX_DELAY);
-        Serial.println("{\"status\":\"ok\"}");
+        _send_sync_event_and_ack(msg, "reset_time");
         return;
     }
 
@@ -92,18 +104,23 @@ static void _process_json_line(const char* jsonStr) {
         return;
     }
 
-    // Nivelamento fino dos servos em graus + gravacao na NVS
+    // Nivelamento fino dos servos (ao vivo ao arrastar slider, e persistido quando save=true)
     if (strcmp(cmd, "set_trim") == 0) {
         FsmEventMessage msg;
         msg.type = EVT_SET_TRIM;
         msg.params.trimDegX = constrain((float)(doc["trim_x"] | 0.0f), -SERVO_MAX_TRIM_DEG, SERVO_MAX_TRIM_DEG);
         msg.params.trimDegY = constrain((float)(doc["trim_y"] | 0.0f), -SERVO_MAX_TRIM_DEG, SERVO_MAX_TRIM_DEG);
-        storage_save_trim(msg.params.trimDegX, msg.params.trimDegY);
+        bool shouldSave     = doc["save"] | false;
         xQueueSend(_qEvents, &msg, portMAX_DELAY);
+
+        if (shouldSave) {
+            bool saved = storage_save_trim(msg.params.trimDegX, msg.params.trimDegY);
+            _send_state_response("trim_saved", saved);
+        }
         return;
     }
 
-    // Calibracao da tela touch + gravacao na NVS
+    // Calibracao de 5 pontos da tela touch + gravacao garantida na memoria da ESP32
     if (strcmp(cmd, "set_calib") == 0) {
         FsmEventMessage msg;
         msg.type = EVT_SET_CALIB;
@@ -112,19 +129,20 @@ static void _process_json_line(const char* jsonStr) {
         msg.params.calib.scaleY = doc["scale_y"] | DEFAULT_TOUCH_SCALE_Y;
         msg.params.calib.biasY  = doc["bias_y"]  | DEFAULT_TOUCH_BIAS_Y;
         msg.params.calib.custom = doc["custom"]  | true;
-        storage_save_calib(msg.params.calib);
+        bool saved              = storage_save_calib(msg.params.calib);
         xQueueSend(_qEvents, &msg, portMAX_DELAY);
+        _send_state_response("calib_saved", saved);
         return;
     }
 
-    // Resetar trim e calibracao de fabrica na NVS
+    // Resetar trim e calibracao padrao na memoria da ESP32
     if (strcmp(cmd, "reset_calib") == 0) {
         PersistedCalibration defaults;
-        storage_reset_defaults(defaults);
+        bool ok = storage_reset_defaults(defaults);
         FsmEventMessage msg;
         msg.type = EVT_RESET_CALIB;
         xQueueSend(_qEvents, &msg, portMAX_DELAY);
-        _send_nvs_handshake();
+        _send_state_response("reset_calib", ok);
         return;
     }
 
@@ -133,7 +151,7 @@ static void _process_json_line(const char* jsonStr) {
     storage_load(persisted);
 
     FsmEventMessage msg;
-    msg.type   = EVT_APPLY;
+    msg.type            = EVT_APPLY;
     msg.params.trimDegX = persisted.trimDegX;
     msg.params.trimDegY = persisted.trimDegY;
     msg.params.calib    = persisted.calib;
@@ -169,12 +187,7 @@ static void _process_json_line(const char* jsonStr) {
         msg.params.trimDegY = constrain((float)(doc["trim_y"] | msg.params.trimDegY), -SERVO_MAX_TRIM_DEG, SERVO_MAX_TRIM_DEG);
     }
 
-    if (_qPlot != nullptr) {
-        xQueueReset(_qPlot);
-    }
-
-    xQueueSend(_qEvents, &msg, portMAX_DELAY);
-    Serial.println("{\"status\":\"ok\"}");
+    _send_sync_event_and_ack(msg, "apply");
 }
 
 void serial_comm_init(QueueHandle_t qEvents, QueueHandle_t qPlot) {
@@ -197,13 +210,9 @@ void serial_comm_task(void* pvParameters) {
             }
 
             if (_rxIndex == 0 && (c == 's' || c == 'S')) {
-                if (_qPlot != nullptr) {
-                    xQueueReset(_qPlot);
-                }
                 FsmEventMessage msg;
                 msg.type = EVT_STOP;
-                xQueueSend(_qEvents, &msg, portMAX_DELAY);
-                Serial.println("{\"status\":\"ok\"}");
+                _send_sync_event_and_ack(msg, "stop");
                 continue;
             }
 
@@ -224,6 +233,11 @@ void serial_comm_task(void* pvParameters) {
 
         PlotSample sample;
         if (xQueueReceive(_qPlot, &sample, 0) == pdPASS) {
+            // Descarta qualquer amostra pertencente a uma epoca anterior
+            if (sample.epoch != controller_get_epoch()) {
+                continue;
+            }
+
             if (sample.isIdleSample) {
                 Serial.print(">touch:");
                 Serial.println(sample.ballPresent ? 1 : 0);
