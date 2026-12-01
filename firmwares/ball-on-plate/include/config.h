@@ -26,20 +26,24 @@
 #define SERVO_MAX_SAFE_ANGLE_DEG    155.0f  ///< Limite fisico superior absoluto de seguranca em graus
 #define SERVO_MOVE_TIME_MS          50      ///< Tempo do comando moveServos em ms validado com a fonte
 
-// --- Pinos da Tela Touch Resistiva de 5 Fios ---
+// --- Pinos e Parametros de Filtragem da Tela Touch Resistiva de 5 Fios ---
 #define TOUCH_UPPER_LEFT_PIN        27
 #define TOUCH_UPPER_RIGHT_PIN       26
 #define TOUCH_LOWER_LEFT_PIN        32
 #define TOUCH_LOWER_RIGHT_PIN       33
 #define TOUCH_SENSOR_ADC_PIN        25
-#define TOUCH_DETECT_THRESHOLD      1200    ///< Limiar ADC (0-4095) com INPUT_PULLDOWN para detectar presenca da esfera
-#define TOUCH_ADC_MIN_VALID         150     ///< Limite inferior de sanidade do ADC (rejeita curto em 0V)
-#define TOUCH_ADC_MAX_VALID         3950    ///< Limite superior de sanidade do ADC (rejeita aberto em 3.3V)
+#define TOUCH_DETECT_THRESHOLD      2000    ///< Limiar ADC (0-4095) com INPUT_PULLDOWN (~45k) para rejeitar contatos frouxos
+#define TOUCH_ADC_MIN_VALID         200     ///< Limite inferior de sanidade do ADC (rejeita curto em 0V)
+#define TOUCH_ADC_MAX_VALID         3900    ///< Limite superior de sanidade do ADC (rejeita aberto em 3.3V)
+#define TOUCH_MAX_ADC_SPREAD        40      ///< Dispersao maxima entre sub-amostras rapidas para validar contato firme
 
-// --- Dimensoes Fisicas da Mesa (31.5 x 24.0 cm) ---
+// --- Dimensoes Fisicas da Mesa e Despiker Cinematico (31.5 x 24.0 cm) ---
 #define PLATE_HALF_WIDTH_CM         15.75f  ///< Semi-eixo X em cm (+-15.75 cm)
 #define PLATE_HALF_HEIGHT_CM        12.00f  ///< Semi-eixo Y em cm (+-12.00 cm)
-#define COASTING_MAX_SAMPLES        5       ///< Amostras toleradas em perda momentanea de contato (~175 ms)
+#define TOUCH_BOUNDS_MARGIN_CM      0.85f   ///< Margem fisica nas bordas (aceita cantos em +-16.6 / +-12.85 cm)
+#define TOUCH_MAX_INNOVATION_CM     1.55f   ///< Desvio maximo em relacao a predicao linear em 35 ms (limite fisico ~0.36 cm)
+#define TOUCH_MAX_STEP_CM           2.50f   ///< Deslocamento maximo absoluto aceito em 35 ms (~0.71 m/s)
+#define TOUCH_COAST_MAX_SAMPLES     5       ///< Amostras de coasting suave durante micro-perda de contato (~175 ms)
 
 // --- Calibracao Linear Padrao da Tela Touch (xCm = scaleX * rawX + biasX) ---
 #define DEFAULT_TOUCH_SCALE_X       0.01629879f

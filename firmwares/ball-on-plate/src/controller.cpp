@@ -24,10 +24,8 @@ static Observer      _observerY;
 
 static float         _uX           = 0.0f;
 static float         _uY           = 0.0f;
-static float         _lastValidXCm = 0.0f;
-static float         _lastValidYCm = 0.0f;
-static bool          _ballTracking = false;
-static uint8_t       _missingCount = 0;
+static float         _lastCleanXCm = 0.0f;
+static float         _lastCleanYCm = 0.0f;
 static unsigned long _tInicio      = 0;
 
 static inline void _saturate(float* input, float lowerLimit, float upperLimit) {
@@ -76,6 +74,15 @@ void controller_init(ServoControl* servos, TouchScreen* touch, QueueHandle_t qEv
 
     if (_touch != nullptr) {
         _touch->setSamplingTime(SAMPLE_TIME_MS);
+        _touch->setFilterParams(
+            TOUCH_DETECT_THRESHOLD,
+            TOUCH_MAX_ADC_SPREAD,
+            PLATE_HALF_WIDTH_CM + TOUCH_BOUNDS_MARGIN_CM,
+            PLATE_HALF_HEIGHT_CM + TOUCH_BOUNDS_MARGIN_CM,
+            TOUCH_MAX_INNOVATION_CM,
+            TOUCH_MAX_STEP_CM,
+            TOUCH_COAST_MAX_SAMPLES
+        );
     }
     _apply_touch_calib();
     _apply_servo_trim();
@@ -104,7 +111,7 @@ void controller_task(void* pvParameters) {
                 _uY     = 0.0f;
                 _apply_servo_trim();
                 _apply_touch_calib();
-                _reconfigure_estimators(_lastValidXCm * 0.01f, _lastValidYCm * 0.01f);
+                _reconfigure_estimators(_lastCleanXCm * 0.01f, _lastCleanYCm * 0.01f);
                 if (_qPlot != nullptr) {
                     xQueueReset(_qPlot);
                 }
@@ -149,46 +156,27 @@ void controller_task(void* pvParameters) {
             }
         }
 
+        // A propria biblioteca TouchScreen ja entrega xCm/yCm limpos (mediana + consistencia ADC + despiker)
         screenCoordinates coords = _touch->getCoordinates();
 
         if (_touch->screenUpdated()) {
-            float posXCm = _lastValidXCm;
-            float posYCm = _lastValidYCm;
+            bool  ballPresent = coords.ballPresent;
+            float posXCm      = coords.xCm;
+            float posYCm      = coords.yCm;
 
-            if (coords.touched) {
-                screenCoordinatesCm cm = _touch->getCoordinatesCm(coords.x, coords.y);
-                _missingCount = 0;
+            if (ballPresent) {
+                _lastCleanXCm = posXCm;
+                _lastCleanYCm = posYCm;
 
-                if (!_ballTracking) {
-                    _ballTracking = true;
-                    posXCm        = cm.xCm;
-                    posYCm        = cm.yCm;
-                    _lastValidXCm = posXCm;
-                    _lastValidYCm = posYCm;
-                    _uX           = 0.0f;
-                    _uY           = 0.0f;
+                if (coords.reacquired) {
+                    _uX = 0.0f;
+                    _uY = 0.0f;
                     _reconfigure_estimators(posXCm * 0.01f, posYCm * 0.01f);
-                } else {
-                    posXCm        = cm.xCm;
-                    posYCm        = cm.yCm;
-                    _lastValidXCm = posXCm;
-                    _lastValidYCm = posYCm;
-                }
-            } else {
-                if (_ballTracking) {
-                    _missingCount++;
-                    if (_missingCount <= COASTING_MAX_SAMPLES) {
-                        posXCm = _lastValidXCm;
-                        posYCm = _lastValidYCm;
-                    } else {
-                        _ballTracking = false;
-                    }
                 }
             }
 
-            bool  ballPresent = _ballTracking;
-            float posX_m      = posXCm * 0.01f;
-            float posY_m      = posYCm * 0.01f;
+            float posX_m = posXCm * 0.01f;
+            float posY_m = posYCm * 0.01f;
 
             if (_state == STATE_IDLE) {
                 if (ballPresent) {
@@ -207,7 +195,7 @@ void controller_task(void* pvParameters) {
                         sample.rawAdcY      = coords.y;
                         sample.posXCm       = posXCm;
                         sample.posYCm       = posYCm;
-                        sample.ballPresent  = ballPresent;
+                        sample.ballPresent  = ballPresent || coords.rawTouched;
                         sample.isIdleSample = true;
                         xQueueSend(_qPlot, &sample, 0);
                     }
@@ -237,7 +225,7 @@ void controller_task(void* pvParameters) {
                     velHatXCms = statesX(1, 0) * 100.0f;
                     velHatYCms = statesY(1, 0) * 100.0f;
 
-                    // Seleciona se o controlador usa x1_hat (estimada) ou x1 (medida direta da tela)
+                    // Seleciona se o controlador usa x1_hat (estimada) ou x1 (entregue pela biblioteca da tela)
                     float fbPosX_m = _params.useEstimatedPos ? statesX(0, 0) : posX_m;
                     float fbPosY_m = _params.useEstimatedPos ? statesY(0, 0) : posY_m;
 
