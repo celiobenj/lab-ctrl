@@ -166,7 +166,7 @@ export class ChartManager {
       plugins: [syncCrosshairPlugin],
     });
 
-    // 2. Gráfico de VELOCIDADE ESTIMADA: x2_hat em cm/s
+    // 2. Gráfico de VELOCIDADE ESTIMADA: x2_hat em cm/s [-25 a +25 cm/s]
     this._charts.vel = new Chart(canvasVel, {
       type: 'line',
       data: {
@@ -176,7 +176,7 @@ export class ChartManager {
           discreteDataset('x̂₂_Y', '#E65100', 1.7),
         ],
       },
-      options: baseChartOptions('[cm/s]', { suggestedMin: -50.0, suggestedMax: 50.0 }, 2, ' cm/s'),
+      options: baseChartOptions('[-25 a +25 cm/s]', { min: -25.0, max: 25.0 }, 2, ' cm/s'),
       plugins: [syncCrosshairPlugin],
     });
 
