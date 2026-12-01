@@ -71,7 +71,7 @@ const els = {
   checkUseX1Hat:    document.getElementById('check-use-x1-hat'),
   katexDisplay:     document.getElementById('katex-display'),
 
-  // Ajuste de Centro (NVS: Nivelamento + Calibração)
+  // Ajuste de Centro (Nivelamento + Calibração de 5 Pontos)
   btnCalTabTrim:  document.getElementById('btn-cal-tab-trim'),
   btnCalTabTouch: document.getElementById('btn-cal-tab-touch'),
   calTrimGroup:   document.getElementById('cal-trim-group'),
@@ -80,8 +80,9 @@ const els = {
   trimY:          document.getElementById('trim-y'),
   trimXVal:       document.getElementById('trim-x-val'),
   trimYVal:       document.getElementById('trim-y-val'),
+  trimStatus:     document.getElementById('trim-status'),
+  btnSaveTrim:    document.getElementById('btn-save-trim'),
   calibStatus:    document.getElementById('calib-status'),
-  btnTareBall:    document.getElementById('btn-tare-ball'),
   btnOpenCalib:   document.getElementById('btn-open-calib'),
 
   // Posição 2D
@@ -137,11 +138,12 @@ const els = {
   compatWarning: document.getElementById('compat-warning'),
 
   // Resize handles
-  resizeH:      document.getElementById('resize-h'),
-  appContent:   document.getElementById('app-content'),
-  resizeCharts: document.getElementById('resize-charts'),
-  chartsArea:   document.getElementById('charts-area'),
-  toolbar:      document.getElementById('chart-toolbar'),
+  resizeH:       document.getElementById('resize-h'),
+  appContent:    document.getElementById('app-content'),
+  resizeCharts1: document.getElementById('resize-charts-1'),
+  resizeCharts2: document.getElementById('resize-charts-2'),
+  chartsArea:    document.getElementById('charts-area'),
+  toolbar:       document.getElementById('chart-toolbar'),
 };
 
 const CHART_CONTAINERS = {
@@ -161,7 +163,7 @@ const charts = new ChartManager();
 const plate  = new PlateVisualizer(els.plateCanvas, els.plateCoords);
 
 let _trimSendTimer = null;
-/** Lista ordenada (1 ou 2 chaves) dos gráficos atualmente visíveis */
+/** Gráficos visíveis atualmente (1 a 3; padrão: Posição e Ângulos) */
 let _activeCharts  = ['pos', 'ang'];
 
 const config = new ConfigPanel(els, {
@@ -173,12 +175,21 @@ const config = new ConfigPanel(els, {
     serial.sendJson({ cmd: 'set_x1_mode', use_x1_hat: useX1Hat }).catch(() => {});
   },
 
-  onTrimChange: (tx, ty) => {
+  onTrimPreview: (tx, ty) => {
     if (!serial.connected) return;
     if (_trimSendTimer) clearTimeout(_trimSendTimer);
     _trimSendTimer = setTimeout(() => {
-      serial.sendJson({ cmd: 'set_trim', trim_x: tx, trim_y: ty }).catch(() => {});
+      serial.sendJson({ cmd: 'set_trim', trim_x: tx, trim_y: ty, save: false }).catch(() => {});
     }, 55);
+  },
+
+  onSaveTrim: (tx, ty) => {
+    if (!serial.connected) {
+      alert('Conecte a placa primeiro para salvar o nivelamento.');
+      return;
+    }
+    if (_trimSendTimer) clearTimeout(_trimSendTimer);
+    serial.sendJson({ cmd: 'set_trim', trim_x: tx, trim_y: ty, save: true }).catch(() => {});
   },
 
   onCalibChange: (cal) => {
@@ -261,7 +272,7 @@ function _bindEvents() {
     charts.setCursorVisible(els.checkCursorVisible.checked);
   });
 
-  // Seleção de gráficos visíveis (mínimo 1, máximo 2)
+  // Seleção de gráficos visíveis (mínimo 1, até todos os 3)
   for (const key of CHART_ORDER) {
     CHART_CHECKS[key]?.addEventListener('change', () => _onToggleChartKey(key));
   }
@@ -328,22 +339,18 @@ function _closeAllModals() {
   if (els.modalCalib) els.modalCalib.hidden = true;
 }
 
-// ---- Seleção de até 2 gráficos visíveis ----------------------------
+// ---- Seleção de 1 a 3 gráficos visíveis ----------------------------
 
 function _onToggleChartKey(key) {
   const isChecked = Boolean(CHART_CHECKS[key]?.checked);
 
   if (isChecked) {
     if (!_activeCharts.includes(key)) {
-      if (_activeCharts.length >= 2) {
-        // Mantém no máximo 2 gráficos substituindo o segundo slot
-        _activeCharts.pop();
-      }
       _activeCharts.push(key);
     }
   } else {
     if (_activeCharts.length <= 1) {
-      // Impede deixar a tela sem nenhum gráfico visível
+      // Mantém pelo menos 1 gráfico visível
       CHART_CHECKS[key].checked = true;
       return;
     }
@@ -354,7 +361,6 @@ function _onToggleChartKey(key) {
 }
 
 function _syncChartVisibilityLayout() {
-  // Ordena visualmente sempre na hierarquia Posição -> Velocidade -> Ângulos
   const orderedVisible = CHART_ORDER.filter(k => _activeCharts.includes(k));
 
   for (const key of CHART_ORDER) {
@@ -369,15 +375,24 @@ function _syncChartVisibilityLayout() {
     }
   }
 
-  // Posiciona a barra divisória exatamente entre os 2 gráficos visíveis (ou esconde se houver só 1)
-  if (orderedVisible.length === 2) {
-    const secondContainer = CHART_CONTAINERS[orderedVisible[1]];
-    if (secondContainer && els.resizeCharts) {
-      els.chartsArea.insertBefore(els.resizeCharts, secondContainer);
-      els.resizeCharts.hidden = false;
+  if (els.resizeCharts1) {
+    if (orderedVisible.length >= 2) {
+      const secondEl = CHART_CONTAINERS[orderedVisible[1]];
+      if (secondEl) els.chartsArea.insertBefore(els.resizeCharts1, secondEl);
+      els.resizeCharts1.hidden = false;
+    } else {
+      els.resizeCharts1.hidden = true;
     }
-  } else if (els.resizeCharts) {
-    els.resizeCharts.hidden = true;
+  }
+
+  if (els.resizeCharts2) {
+    if (orderedVisible.length >= 3) {
+      const thirdEl = CHART_CONTAINERS[orderedVisible[2]];
+      if (thirdEl) els.chartsArea.insertBefore(els.resizeCharts2, thirdEl);
+      els.resizeCharts2.hidden = false;
+    } else {
+      els.resizeCharts2.hidden = true;
+    }
   }
 
   charts.setVisibleCharts(orderedVisible);
@@ -387,7 +402,7 @@ function _syncChartVisibilityLayout() {
 
 function _openCalibWizard() {
   if (!serial.connected) {
-    alert('Conecte a ESP32 primeiro para calibrar a tela touch e salvar na memória NVS.');
+    alert('Conecte a placa primeiro para calibrar a tela.');
     return;
   }
   _calibStepIdx = 0;
@@ -470,8 +485,9 @@ async function _onApplyClick() {
   const payload = config.getPayload();
   if (!payload) return;
   try {
+    // Bloqueia amostras em trânsito até o ACK sincronizado dos dois núcleos da ESP32
     _pendingStart = true;
-    _cycleBuf = _emptyCycleBuf();
+    _cycleBuf     = _emptyCycleBuf();
     await serial.sendJson(payload);
 
     if (_startFallbackTimer) clearTimeout(_startFallbackTimer);
@@ -483,7 +499,7 @@ async function _onApplyClick() {
         _cycleBuf = _emptyCycleBuf();
         _applyConnState('running');
       }
-    }, 400);
+    }, 500);
   } catch (err) {
     _pendingStart = false;
     console.error('Falha ao enviar:', err);
@@ -562,7 +578,7 @@ function _openReset(group) {
   const labels = {
     est:    'do estimador de estados',
     k:      'dos ganhos K e modo de realimentação',
-    offset: 'do nivelamento e calibração salvos na NVS da ESP32',
+    offset: 'do nivelamento e da calibração',
   };
   document.getElementById('modal-reset-text').textContent =
     `Restaurar os valores padrão ${labels[group] ?? ''}?`;
@@ -574,10 +590,11 @@ function _onSerialLine(line) {
     try {
       const data = JSON.parse(line);
       if (data.nvs) {
-        config.loadFromDeviceNvs(data);
+        config.loadFromDeviceState(data);
       }
       if (data.status === 'ok') {
-        if (_pendingStart) {
+        const ack = data.ack || '';
+        if (_pendingStart && (ack === 'apply' || ack === '')) {
           if (_startFallbackTimer) {
             clearTimeout(_startFallbackTimer);
             _startFallbackTimer = null;
@@ -587,9 +604,9 @@ function _onSerialLine(line) {
           plate.clearTrail();
           _cycleBuf = _emptyCycleBuf();
           _applyConnState('running');
-        } else if (_connState === 'waiting') {
+        } else if (_connState === 'waiting' && (ack === 'ping' || ack === '')) {
           _applyConnState('connected');
-        } else if (_connState === 'stopping') {
+        } else if (_connState === 'stopping' && (ack === 'stop' || ack === '')) {
           if (_stopRetryInterval) clearInterval(_stopRetryInterval);
           if (_stopTimer) clearTimeout(_stopTimer);
           _stopRetryInterval = null;
@@ -783,22 +800,37 @@ function _initResizeH() {
   });
 }
 
-function _initResizeCharts() {
-  const handle = els.resizeCharts;
-  let dragging = false;
-  let startY   = 0;
-  let startH1  = 0;
-  let topEl    = null;
+function _bindChartSplitter(handle, pairIndex) {
+  if (!handle) return;
+  let dragging  = false;
+  let startY    = 0;
+  let startTopH = 0;
+  let totalPair = 0;
+  let topEl     = null;
+  let botEl     = null;
 
   handle.addEventListener('mousedown', (e) => {
     const orderedVisible = CHART_ORDER.filter(k => _activeCharts.includes(k));
-    if (orderedVisible.length !== 2) return;
-    topEl = CHART_CONTAINERS[orderedVisible[0]];
-    if (!topEl) return;
+    if (orderedVisible.length < pairIndex + 2) return;
 
-    dragging = true;
-    startY   = e.clientY;
-    startH1  = topEl.offsetHeight;
+    // Congela as alturas atuais dos gráficos visíveis para redimensionar apenas o par adjacente
+    for (const k of orderedVisible) {
+      const el = CHART_CONTAINERS[k];
+      if (el) {
+        const h = el.offsetHeight;
+        el.style.flex   = 'none';
+        el.style.height = `${h}px`;
+      }
+    }
+
+    topEl = CHART_CONTAINERS[orderedVisible[pairIndex]];
+    botEl = CHART_CONTAINERS[orderedVisible[pairIndex + 1]];
+    if (!topEl || !botEl) return;
+
+    dragging  = true;
+    startY    = e.clientY;
+    startTopH = topEl.offsetHeight;
+    totalPair = startTopH + botEl.offsetHeight;
     handle.classList.add('dragging');
     document.body.style.cursor     = 'row-resize';
     document.body.style.userSelect = 'none';
@@ -806,26 +838,29 @@ function _initResizeCharts() {
   });
 
   document.addEventListener('mousemove', (e) => {
-    if (!dragging || !topEl) return;
-    const available = els.chartsArea.offsetHeight
-      - els.toolbar.offsetHeight
-      - handle.offsetHeight;
-    const minH = 100;
-    let newH   = startH1 + (e.clientY - startY);
-    newH       = Math.max(minH, Math.min(available - minH, newH));
-    topEl.style.flex   = 'none';
-    topEl.style.height = `${newH}px`;
+    if (!dragging || !topEl || !botEl) return;
+    const minH    = 80;
+    const newTopH = Math.max(minH, Math.min(totalPair - minH, startTopH + (e.clientY - startY)));
+    const newBotH = totalPair - newTopH;
+    topEl.style.height = `${newTopH}px`;
+    botEl.style.height = `${newBotH}px`;
   });
 
   document.addEventListener('mouseup', () => {
     if (!dragging) return;
     dragging = false;
     topEl    = null;
+    botEl    = null;
     handle.classList.remove('dragging');
     document.body.style.cursor     = '';
     document.body.style.userSelect = '';
     charts.resize();
   });
+}
+
+function _initResizeCharts() {
+  _bindChartSplitter(els.resizeCharts1, 0);
+  _bindChartSplitter(els.resizeCharts2, 1);
 }
 
 init();

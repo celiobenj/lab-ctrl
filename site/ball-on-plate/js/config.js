@@ -1,5 +1,5 @@
 // ============================================================
-// config.js — painel de configuração, validação, KaTeX e NVS
+// config.js — painel de configuração, validação, KaTeX e calibração
 // ============================================================
 
 import { HALF_WIDTH_CM, HALF_HEIGHT_CM } from './plate.js';
@@ -16,8 +16,8 @@ export const DEFAULTS = {
   estimator: 'kalman',
   kalmanQ:   '0.01, 200.0',
   kalmanR:   '150.0',
-  observerL: '0.5382586, 3.1848043',
-  ctrlK:     '-17.8954, -10.0515',
+  observerL: '0.5, 2.5',
+  ctrlK:     '-18.0, -10.0',
   useX1Hat:  true,
   trimX:     0.0,
   trimY:     0.0,
@@ -36,12 +36,12 @@ export const HELP_CONTENT = {
   est: {
     title: 'Estimador de Estados — Filtro de Kalman vs. Observador',
     html: `
-      <p>Como a tela resistiva mede apenas a <strong>posição bruta</strong> (<code>x₁</code>), o estimador reconstrói a posição filtrada (<code>x̂₁</code>) e a <strong>velocidade estimada</strong> (<code>x̂₂</code>) a cada <code>35 ms</code>:</p>
+      <p>Como a tela resistiva mede apenas a <strong>posição</strong> (<code>x₁</code>), o estimador reconstrói a posição filtrada (<code>x̂₁</code>) e a <strong>velocidade estimada</strong> (<code>x̂₂</code>) a cada <code>35 ms</code>:</p>
       <p><strong>Filtro de Kalman:</strong> Calcula o ganho ótimo de Riccati a partir da covariância do processo <code>Q = diag(q₁, q₂)</code> e da variância do ruído do sensor <code>R</code>.</p>
       <p><strong>Observador de Luenberger:</strong> Corrige a predição do modelo usando um vetor de ganhos fixo <code>L = [l₁, l₂]ᵀ</code>.</p>
       <hr>
       <p><strong>Padrão Kalman:</strong> <code>diag(Q) = 0.01, 200.0</code> &nbsp;|&nbsp; <code>R = 150.0</code></p>
-      <p><strong>Padrão Observador:</strong> <code>L = 0.5382586, 3.1848043</code></p>
+      <p><strong>Padrão Observador:</strong> <code>L = 0.5, 2.5</code></p>
     `,
   },
   k: {
@@ -51,16 +51,16 @@ export const HELP_CONTENT = {
       <p><strong>k₁ (posição):</strong> Atua como mola virtual restauradora em direção ao centro <code>(0, 0)</code>.</p>
       <p><strong>k₂ (velocidade):</strong> Atua como amortecimento sobre <code>x̂₂</code> para frear a esfera.</p>
       <hr>
-      <p><strong>Checkbox x̂₁ vs. x₁:</strong> Permite escolher se o termo proporcional de posição usa a saída filtrada do estimador (<code>x̂₁</code>) ou diretamente a leitura bruta da tela (<code>x₁</code>).</p>
-      <p><strong>Padrão validado:</strong> <code>−17.8954, −10.0515</code></p>
+      <p><strong>Checkbox x̂₁ vs. x₁:</strong> Permite escolher se o termo proporcional de posição usa a saída estimada (<code>x̂₁</code>) ou diretamente a leitura da tela (<code>x₁</code>).</p>
+      <p><strong>Padrão:</strong> <code>−18.0, −10.0</code></p>
     `,
   },
   offset: {
-    title: 'Ajuste de Centro — Salvo na Memória NVS da ESP32',
+    title: 'Ajuste de Centro',
     html: `
-      <p>Todos os ajustes desta seção são gravados diretamente na <strong>memória não-volátil (Flash NVS) da ESP32</strong>, permanecendo salvos mesmo ao desligar a placa!</p>
-      <p><strong>Nivelamento (°):</strong> Ajusta finamente o ângulo neutro dos dois motores (<code>Trim X</code> e <code>Trim Y</code>) para compensar desníveis da bancada.</p>
-      <p><strong>Tela Touch:</strong> Permite zerar o centro rapidamente ou executar a calibração de 5 pontos (Centro + 4 Cantos Extremos).</p>
+      <p>Os ajustes salvos nesta seção ficam guardados na placa e são carregados automaticamente ao conectar.</p>
+      <p><strong>Nivelamento (°):</strong> Ajusta finamente o ângulo neutro dos dois motores (<code>Trim X</code> e <code>Trim Y</code>) para compensar desníveis da bancada. Clique em <strong>Salvar Nivelamento</strong> para guardar a configuração.</p>
+      <p><strong>Tela Touch:</strong> Executa a calibração guiada de 5 pontos (Centro + 4 Cantos Extremos) e salva automaticamente ao concluir.</p>
     `,
   },
 };
@@ -94,8 +94,8 @@ function fmtNum(v) {
 }
 
 function buildStateFeedbackLatex(kArr, useX1Hat) {
-  const negK1 = -kArr[0];
-  const negK2 = -kArr[1];
+  const negK1  = -kArr[0];
+  const negK2  = -kArr[1];
   const posSym = useX1Hat ? '\\hat{x}_1' : 'x_1';
   const prefix = useX1Hat ? 'u = -K\\hat{x} = ' : 'u = ';
   const s1     = `${fmtNum(negK1)}\\,${posSym}`;
@@ -107,7 +107,7 @@ function buildStateFeedbackLatex(kArr, useX1Hat) {
 export class ConfigPanel {
   /**
    * @param {object} els
-   * @param {object} callbacks { onValidChange, onX1ModeChange, onTrimChange, onCalibChange, onResetCalib }
+   * @param {object} callbacks { onValidChange, onX1ModeChange, onTrimPreview, onSaveTrim, onCalibChange, onResetCalib }
    */
   constructor(els, callbacks) {
     this._els = els;
@@ -116,6 +116,8 @@ export class ConfigPanel {
     this._estimator   = DEFAULTS.estimator;
     this._isValid     = false;
     this._calib       = { ...DEFAULT_CALIB };
+    this._trimSaved   = false;
+    this._trimDirty   = false;
     this._lastAdcX    = null;
     this._lastAdcY    = null;
     this._ballTouched = false;
@@ -140,10 +142,13 @@ export class ConfigPanel {
     }
   }
 
-  /** Carrega os valores recebidos da memória NVS da ESP32 no handshake */
-  loadFromDeviceNvs(data) {
-    if (typeof data.trim_x === 'number' && typeof data.trim_y === 'number') {
+  /** Sincroniza os valores confirmados pela placa (ao conectar, salvar ou restaurar) */
+  loadFromDeviceState(data) {
+    if (data.ack !== 'calib_saved' && typeof data.trim_x === 'number' && typeof data.trim_y === 'number') {
+      this._trimSaved = Boolean(data.trim_saved);
+      this._trimDirty = false;
       this.setTrim(data.trim_x, data.trim_y, false);
+      this._updateTrimStatusLabel();
     }
     if (data.calib && typeof data.calib === 'object') {
       this.setCalibration({
@@ -177,7 +182,7 @@ export class ConfigPanel {
     this._els.calTouchGroup.hidden = isTrim;
   }
 
-  setTrim(tx, ty, notify = true) {
+  setTrim(tx, ty, isLiveDrag = true) {
     const clampedX = Math.max(-10.0, Math.min(10.0, Number(tx) || 0));
     const clampedY = Math.max(-10.0, Math.min(10.0, Number(ty) || 0));
 
@@ -186,8 +191,12 @@ export class ConfigPanel {
     this._els.trimXVal.textContent = `${clampedX.toFixed(1)}°`;
     this._els.trimYVal.textContent = `${clampedY.toFixed(1)}°`;
 
-    if (notify && this._cb.onTrimChange) {
-      this._cb.onTrimChange(clampedX, clampedY);
+    if (isLiveDrag) {
+      this._trimDirty = true;
+      this._updateTrimStatusLabel();
+      if (this._cb.onTrimPreview) {
+        this._cb.onTrimPreview(clampedX, clampedY);
+      }
     }
   }
 
@@ -198,21 +207,6 @@ export class ConfigPanel {
     if (notify && this._cb.onCalibChange) {
       this._cb.onCalibChange(this._calib);
     }
-  }
-
-  tareCenterToCurrentBall() {
-    if (!this._ballTouched || this._lastAdcX == null || this._lastAdcY == null) {
-      alert('Apoie a esfera sobre a mesa antes de zerar o centro.');
-      return;
-    }
-    const newBiasX = -(this._calib.scale_x * this._lastAdcX);
-    const newBiasY = -(this._calib.scale_y * this._lastAdcY);
-    this.setCalibration({
-      ...this._calib,
-      bias_x: newBiasX,
-      bias_y: newBiasY,
-      custom: true,
-    }, true);
   }
 
   /**
@@ -261,7 +255,10 @@ export class ConfigPanel {
         if (this._cb.onX1ModeChange) this._cb.onX1ModeChange(this.useX1Hat);
       }
     } else if (group === 'offset') {
+      this._trimSaved = false;
+      this._trimDirty = false;
       this.setTrim(0.0, 0.0, false);
+      this._updateTrimStatusLabel();
       this.setCalibration({ ...DEFAULT_CALIB }, false);
       if (this._cb.onResetCalib) this._cb.onResetCalib();
     }
@@ -271,10 +268,10 @@ export class ConfigPanel {
   getPayload() {
     if (!this._isValid) return null;
 
-    const kArr = parseExactVec(this._els.ctrlK.value, 2) ?? [-17.8954, -10.0515];
+    const kArr = parseExactVec(this._els.ctrlK.value, 2) ?? [-18.0, -10.0];
     const qArr = parseExactVec(this._els.kalmanQ.value, 2, 0) ?? [0.01, 200.0];
     const rVal = parseFloat(this._els.kalmanR.value);
-    const lArr = parseExactVec(this._els.observerL.value, 2) ?? [0.5382586, 3.1848043];
+    const lArr = parseExactVec(this._els.observerL.value, 2) ?? [0.5, 2.5];
 
     return {
       mode:       'state_feedback',
@@ -293,15 +290,36 @@ export class ConfigPanel {
     this.setEstimator(DEFAULTS.estimator);
     this.setCalibTab('trim');
     this.setTrim(DEFAULTS.trimX, DEFAULTS.trimY, false);
+    this._updateTrimStatusLabel();
     this._updateCalibStatusLabel();
     this._validate();
   }
 
+  _updateTrimStatusLabel() {
+    const el = this._els.trimStatus;
+    if (!el) return;
+    if (this._trimDirty) {
+      el.textContent = 'Ajuste alterado (clique em Salvar Nivelamento para guardar).';
+      el.classList.remove('calib-status-text--saved');
+    } else if (this._trimSaved) {
+      el.textContent = 'Nivelamento salvo.';
+      el.classList.add('calib-status-text--saved');
+    } else {
+      el.textContent = 'Usando nivelamento padrão.';
+      el.classList.remove('calib-status-text--saved');
+    }
+  }
+
   _updateCalibStatusLabel() {
-    if (!this._els.calibStatus) return;
-    this._els.calibStatus.textContent = this._calib.custom
-      ? 'Calibração personalizada salva na memória NVS da ESP32.'
-      : 'Usando calibração padrão.';
+    const el = this._els.calibStatus;
+    if (!el) return;
+    if (this._calib.custom) {
+      el.textContent = 'Calibração salva.';
+      el.classList.add('calib-status-text--saved');
+    } else {
+      el.textContent = 'Usando calibração padrão.';
+      el.classList.remove('calib-status-text--saved');
+    }
   }
 
   _bind() {
@@ -309,7 +327,7 @@ export class ConfigPanel {
       btnEstKalman, btnEstObserver,
       btnCalTabTrim, btnCalTabTouch,
       kalmanQ, kalmanR, observerL, ctrlK, checkUseX1Hat,
-      trimX, trimY, btnTareBall,
+      trimX, trimY, btnSaveTrim,
     } = this._els;
 
     btnEstKalman.addEventListener('click',   () => this.setEstimator('kalman'));
@@ -337,7 +355,12 @@ export class ConfigPanel {
 
     trimX?.addEventListener('input', onTrimSlider);
     trimY?.addEventListener('input', onTrimSlider);
-    btnTareBall?.addEventListener('click', () => this.tareCenterToCurrentBall());
+
+    btnSaveTrim?.addEventListener('click', () => {
+      if (this._cb.onSaveTrim) {
+        this._cb.onSaveTrim(this.trimX, this.trimY);
+      }
+    });
   }
 
   _validate() {

@@ -167,8 +167,8 @@
           <span class="input-label" title="Vetor de ganhos do observador L = [l1, l2]^T">L[ ]</span>
           <div class="input-wrap">
             <input type="text" id="observer-l" class="input-mono"
-                   value="0.5382586, 3.1848043"
-                   placeholder="Ex: 0.5383, 3.1848"
+                   value="0.5, 2.5"
+                   placeholder="Ex: 0.5, 2.5"
                    spellcheck="false" autocomplete="off">
           </div>
         </div>
@@ -199,12 +199,12 @@
       <div class="input-row">
         <span class="input-label" title="Vetor de ganhos K = [k1, k2]">K[ ]</span>
         <input type="text" id="ctrl-k" class="input-mono"
-               value="-17.8954, -10.0515"
-               placeholder="Ex: -17.8954, -10.0515"
+               value="-18.0, -10.0"
+               placeholder="Ex: -18.0, -10.0"
                spellcheck="false" autocomplete="off">
       </div>
 
-      <label class="ctrl-check-row" title="Marcado: usa a posição estimada x̂₁ pelo filtro/observador. Desmarcado: usa a posição bruta lida da tela x₁.">
+      <label class="ctrl-check-row" title="Marcado: usa a posição estimada x̂₁ pelo filtro/observador. Desmarcado: usa a posição lida da tela x₁.">
         <input type="checkbox" id="check-use-x1-hat" checked>
         <span>Usar posição estimada (<strong>x̂₁</strong>) em vez de <strong>x₁</strong></span>
       </label>
@@ -253,16 +253,20 @@
           <input type="range" id="trim-y" class="slider-input" min="-10.0" max="10.0" step="0.1" value="0.0">
           <span id="trim-y-val" class="slider-val">0.0°</span>
         </div>
+
+        <p id="trim-status" class="calib-status-text">Usando nivelamento padrão.</p>
+        <div class="offset-actions">
+          <button id="btn-save-trim" class="btn btn--primary btn--sm" type="button" title="Salvar o nivelamento atual">
+            Salvar Nivelamento
+          </button>
+        </div>
       </div>
 
-      <!-- Subgrupo 2: Calibração do sensor resistivo -->
+      <!-- Subgrupo 2: Calibração do sensor resistivo (apenas 5 pontos) -->
       <div id="cal-touch-group" class="est-subgroup" hidden>
-        <p id="calib-status" class="calib-status-text">Calibração padrão (conecte a ESP32 para ler a memória NVS).</p>
+        <p id="calib-status" class="calib-status-text">Usando calibração padrão.</p>
         <div class="offset-actions">
-          <button id="btn-tare-ball" class="btn btn--ghost btn--sm" type="button" title="Define o ponto onde a esfera está tocando agora como (0.0, 0.0) cm e salva na ESP32">
-            Zerar Centro Atual
-          </button>
-          <button id="btn-open-calib" class="btn btn--primary btn--sm" type="button" title="Calibrar centro e 4 cantos extremos da tela resistiva e salvar na ESP32">
+          <button id="btn-open-calib" class="btn btn--primary btn--sm" type="button" title="Calibrar centro e 4 cantos extremos da tela">
             Calibrar 5 Pontos
           </button>
         </div>
@@ -313,7 +317,7 @@
   <div id="resize-h" class="resize-handle resize-handle--v" title="Arrastar para redimensionar"></div>
 
   <!-- ---------------------------------------------------------------
-       ÁREA DE GRÁFICOS (direita — até 2 gráficos visíveis por vez)
+       ÁREA DE GRÁFICOS (direita — até 3 gráficos simultâneos)
        --------------------------------------------------------------- -->
   <main id="charts-area">
 
@@ -336,8 +340,8 @@
 
       <div class="toolbar-sep"></div>
 
-      <!-- Seletor de gráficos visíveis (máximo 2 simultâneos) -->
-      <div class="toolbar-group" title="Selecione até 2 gráficos para exibir (todos continuam sendo gravados no CSV)">
+      <!-- Seletor de gráficos visíveis (1 a 3 simultâneos; padrão: Posição e Ângulos) -->
+      <div class="toolbar-group" title="Selecione os gráficos visíveis (todos continuam sendo gravados no CSV)">
         <span class="toolbar-label">Gráficos</span>
         <label class="toolbar-check">
           <input type="checkbox" id="check-chart-pos" checked>
@@ -409,14 +413,17 @@
       <canvas id="chart-pos"></canvas>
     </div>
 
+    <!-- Handle horizontal 1 -->
+    <div id="resize-charts-1" class="resize-handle resize-handle--h" title="Arrastar para redimensionar"></div>
+
     <!-- Gráfico 2: Velocidade Estimada (x2_hat) -->
     <div class="chart-container" id="chart-vel-container" hidden>
       <span class="chart-label">VELOCIDADE (x̂₂)</span>
       <canvas id="chart-vel"></canvas>
     </div>
 
-    <!-- Handle horizontal posicionado dinamicamente entre os 2 gráficos visíveis -->
-    <div id="resize-charts" class="resize-handle resize-handle--h" title="Arrastar para redimensionar"></div>
+    <!-- Handle horizontal 2 (usado quando os 3 gráficos estão visíveis) -->
+    <div id="resize-charts-2" class="resize-handle resize-handle--h" title="Arrastar para redimensionar" hidden></div>
 
     <!-- Gráfico 3: Ângulos [-25° a +25°] -->
     <div class="chart-container" id="chart-ang-container">
@@ -467,11 +474,11 @@
   </div>
 </div>
 
-<!-- Modal guiado de Calibração da Tela Touch (Centro + 4 Cantos Extremos) -->
+<!-- Modal guiado de Calibração de 5 Pontos (Centro + 4 Cantos Extremos) -->
 <div id="modal-calib" class="modal-overlay" hidden>
   <div class="modal-card modal-card--wide">
     <div class="modal-help-header">
-      <h3>Calibração da Tela Touch (Salva na ESP32)</h3>
+      <h3>Calibração de 5 Pontos</h3>
       <button id="btn-modal-calib-close" class="btn btn--icon btn--ghost" type="button" title="Fechar">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
           <path d="M3 3L13 13M13 3L3 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
