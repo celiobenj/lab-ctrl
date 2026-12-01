@@ -53,10 +53,10 @@
 
 // --- Parametros Padrao de Amostragem e Controle ---
 #define SAMPLE_TIME_MS              35      ///< Periodo de amostragem fixo em milissegundos
-#define DEFAULT_K1                 -17.8954f
-#define DEFAULT_K2                 -10.0515f
+#define DEFAULT_K1                 -18.0f
+#define DEFAULT_K2                 -10.0f
 #define DEFAULT_Q1                  0.01f
 #define DEFAULT_Q2                  200.0f
 #define DEFAULT_R                   150.0f
-#define DEFAULT_L1                  0.53825860f
-#define DEFAULT_L2                  3.18480427f
+#define DEFAULT_L1                  0.5f
+#define DEFAULT_L2                  2.5f
